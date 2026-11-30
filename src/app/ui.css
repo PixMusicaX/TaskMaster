@@ -110,6 +110,13 @@
   background-clip: text;
   color: transparent;
   animation: tm-google-flow-text 6.4s linear infinite;
+  /* The colours only paint inside the box, and slanted letters (italic side events, Persona 5's
+     faces) lean past it and lose their edges. Padding gives them room; the negative margin keeps
+     the text where it was, and clone gives each wrapped line the same room. */
+  padding: 0.1em 0.25em;
+  margin: -0.1em -0.25em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 @keyframes tm-google-flow-text {
   from { background-position: 0% 0; }
