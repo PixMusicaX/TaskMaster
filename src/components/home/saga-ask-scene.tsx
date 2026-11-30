@@ -20,8 +20,9 @@ const LABELS: { label: string; angle: number; href?: string; external?: boolean 
 const INNER_RING = 122;
 const COMET_TAIL = 42;
 
-// Half the opening a label needs in the ring, in degrees: wide enough for its size on a phone
-const gapFor = (label: string) => label.length * 1.7 + 4;
+// Half the opening a label needs in the ring, in degrees: wide enough for its size on a phone,
+// plus room for the thick ring's rounded ends
+const gapFor = (label: string) => label.length * 1.7 + 5;
 
 const arc = (from: number, to: number, r: number) => {
   const start = polar(from, r);
@@ -78,7 +79,8 @@ function RingOfLinks({ active }: { active: boolean }) {
         <path id="ask-top" d={TOP_PATH} />
         <path id="ask-bottom" d={BOTTOM_PATH} />
       </defs>
-      {ringArcs().map(d => <path key={d} className="text-tm-yellow" d={d} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />)}
+      {/* As thick as the rank path the other scenes ring with, so this one closes the set the same way */}
+      {ringArcs().map(d => <path key={d} className="text-tm-yellow" d={d} fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" />)}
       <circle className="text-tm-yellow/15" cx={C} cy={C} r={INNER_RING} fill="none" stroke="currentColor" strokeWidth="1" />
       <g className={cn("tm-ask-comet text-tm-yellow", !active && "[animation-play-state:paused]")}>
         <path d={arc(360 - COMET_TAIL, 360, INNER_RING)} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" opacity="0.35" />
