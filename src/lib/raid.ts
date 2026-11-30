@@ -64,3 +64,34 @@ export function statShort(stat: string | null | undefined) {
 // What the Raid shows for last week: XP earned Monday to Sunday against the week before, and how
 // much of last Monday's raid was cleared (null when there wasn't one)
 export type RaidRecap = { xp: number; previousXp: number; cleared: number | null };
+
+// The raid's dice, like the Mission's and the Tavern's (lib/mission-dice.ts, lib/relief-dice.ts):
+// a model left to itself writes the same three objectives every week, so the kind of act for each
+// one is rolled here and the prompt is told the result.
+export const RAID_SHAPES = [
+  "a small act repeated every day this week",
+  "one focused session, booked into a specific day",
+  "finish something left half-done",
+  "make or build one small thing and finish it",
+  "reach out to one specific person",
+  "learn one new thing and put it to use",
+  "put one neglected corner of life in order",
+  "try something unfamiliar for the first time",
+  "a weekly target to hit by Sunday (a count or a total)",
+  "return to something they used to enjoy",
+  "notice and record something each day (a photo, a line, a number)",
+  "do something kind for their future self",
+] as const;
+
+export interface RaidBrief {
+  // One per objective, all different
+  shapes: [string, string, string];
+  // True when last raid was mostly left undone, so this week's is deliberately lighter
+  easedOff: boolean;
+}
+
+// `lastCleared` is how many of the previous raid's three objectives were done (null for none)
+export function rollRaidBrief(lastCleared: number | null, rng: () => number = Math.random): RaidBrief {
+  const shuffled = RAID_SHAPES.map(shape => ({ shape, roll: rng() })).sort((a, b) => a.roll - b.roll).map(s => s.shape);
+  return { shapes: [shuffled[0], shuffled[1], shuffled[2]], easedOff: lastCleared !== null && lastCleared <= 1 };
+}

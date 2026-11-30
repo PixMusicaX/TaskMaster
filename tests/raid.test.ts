@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { safeGenerateContent } from "@/lib/ai-utils";
 import { getReliefRecommendation, regenerateReliefRecommendation } from "@/app/actions/relief";
 import { getProfile } from "@/app/actions/gamification";
-import { isRaid, isRaidDay, raidTargets, seatStats, statShort } from "@/lib/raid";
+import { isRaid, isRaidDay, raidTargets, rollRaidBrief, seatStats, statShort } from "@/lib/raid";
 import { pickOfflineRaid } from "@/lib/offline-missions";
 import { XP_VALUES } from "@/lib/constants";
 import { reliefRecommendation } from "@/db/schema";
@@ -28,6 +28,14 @@ async function seedSeason() {
 beforeEach(() => setToday(MONDAY));
 
 describe("raid rules", () => {
+  it("rolls three different shapes, and eases off after a mostly missed raid", () => {
+    const brief = rollRaidBrief(3);
+    expect(new Set(brief.shapes).size).toBe(3);
+    expect(brief.easedOff).toBe(false);
+    expect(rollRaidBrief(1).easedOff).toBe(true);
+    expect(rollRaidBrief(null).easedOff).toBe(false);
+  });
+
   it("happens on Mondays only", () => {
     expect(isRaidDay("2026-09-28")).toBe(true);
     expect(isRaidDay("2026-09-29")).toBe(false);

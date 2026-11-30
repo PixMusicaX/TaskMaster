@@ -17,7 +17,7 @@ import { AiUnavailableError } from "@/lib/ai-errors";
 import { AI_GENERATOR_DEADLINE_MS } from "@/lib/ai-guard";
 import { OFFLINE_TAG, pickOfflineRaid, pickOfflineRelief } from "@/lib/offline-missions";
 import { personalizationFor } from "@/lib/data/preferences";
-import { RAID_STAT_MEANING, RAID_TYPE, RAID_XP, isRaid, isRaidDay, raidTargets, type RaidRecap } from "@/lib/raid";
+import { RAID_STAT_MEANING, RAID_TYPE, RAID_XP, isRaid, isRaidDay, raidTargets, rollRaidBrief, type RaidRecap } from "@/lib/raid";
 import { noteTextLines, parseNoteLines, type Relief, type ReliefAlternative, type ReliefRow, type StatName } from "@/lib/types";
 import { eq, desc, gte, and, notInArray } from "drizzle-orm";
 import { NO_LOCATION, UNNAMED_AREA, placeName } from "@/lib/weather";
@@ -269,6 +269,8 @@ async function createRaid(
     personalizationFor(userId),
   ]);
   const targets = raidTargets(profile.stats);
+  const lastRaid = history.find(r => isRaid(r));
+  const brief = rollRaidBrief(lastRaid ? [lastRaid.completed, lastRaid.alt1Completed, lastRaid.alt2Completed].filter(Boolean).length : null);
   const pastTitles = [
     ...exclude,
     ...history.filter(r => isRaid(r)).flatMap(r => [r.title, ...((r.alternatives as ReliefAlternative[] | null) || []).map(a => a.title)]),
@@ -283,6 +285,7 @@ async function createRaid(
       recentTasks: taskData.filter(t => !t.isApi).map(t => ({ title: t.title, completed: t.completed })),
       recentNotes: notesData.sort((a, b) => b.date.localeCompare(a.date)).map(n => noteTextLines(n.content).join("; ")).filter(Boolean),
       history: pastTitles.filter(t => !t.includes(OFFLINE_TAG)),
+      brief,
       today,
       persona: resolvePersonaStyle(persona, today),
       personal,
