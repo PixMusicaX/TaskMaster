@@ -220,13 +220,27 @@ export async function getAllEvents() {
 // The four years of holidays kept on a calendar, starting from the year of `from`
 const holidayYears = (from: Date) => [0, 1, 2, 3].map(n => from.getFullYear() + n);
 
+type CalendarificHoliday = {
+  name: string;
+  description: string;
+  date: { iso: string };
+  locations?: string;
+  states?: string | unknown[];
+};
+
+// Calendarific marks country-wide entries with locations/states "All"; anything else only
+// applies to some states or cities and would flood the calendar
+const isNationwide = (h: CalendarificHoliday) =>
+  (h.locations === undefined || h.locations === "All") &&
+  (h.states === undefined || h.states === "All");
+
 // One country's holidays for one year from Calendarific (null when the request fails)
-async function fetchHolidays(apiKey: string, country: string, year: number): Promise<{ name: string; description: string; date: string }[] | null> {
+async function fetchHolidays(apiKey: string, country: string, year: number): Promise<{ name: string; description: string; date: string; nationwide: boolean }[] | null> {
   const response = await fetch(`https://calendarific.com/api/v2/holidays?api_key=${apiKey}&country=${country}&year=${year}`);
   const data = await response.json();
   if (data.meta.code !== 200) return null;
-  return (data.response.holidays as { name: string; description: string; date: { iso: string } }[])
-    .map(h => ({ name: h.name, description: h.description, date: h.date.iso.split("T")[0] }));
+  return (data.response.holidays as CalendarificHoliday[])
+    .map(h => ({ name: h.name, description: h.description, date: h.date.iso.split("T")[0], nationwide: isNationwide(h) }));
 }
 
 // Holidays are copied into each player's own calendar, for the country they picked on the
@@ -270,8 +284,19 @@ async function addHolidays(userId: string, apiKey: string, country: string, from
 
   for (const year of holidayYears(from)) {
     try {
-      const holidays = await fetchHolidays(apiKey, country, year);
-      if (!holidays) continue;
+      const all = await fetchHolidays(apiKey, country, year);
+      if (!all) continue;
+      const holidays = all.filter(h => h.nationwide);
+
+      // Clear out regional holidays imported before they were filtered out
+      const keep = new Set(holidays.map(h => `${h.name}_${h.date}`));
+      const regional = new Set(all.filter(h => !h.nationwide).map(h => `${h.name}_${h.date}`).filter(k => !keep.has(k)));
+      if (regional.size > 0) {
+        const stale = (await db.select({ id: event.id, title: event.title, date: event.date }).from(event).where(
+          and(eq(event.userId, userId), eq(event.type, "special_day"), eq(event.isApi, true), like(event.date, `${year}-%`))
+        )).filter(e => regional.has(`${e.title}_${e.date}`)).map(e => e.id);
+        if (stale.length > 0) await db.delete(event).where(and(eq(event.userId, userId), inArray(event.id, stale)));
+      }
 
       const existingDays = await db.select().from(event).where(
         and(

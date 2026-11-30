@@ -126,6 +126,27 @@ describe("holiday sync", () => {
     expect(await db.select().from(event).where(eq(event.type, "special_day"))).toHaveLength(8);
   });
 
+  it("skips regional holidays and clears ones imported earlier", async () => {
+    await insertEvent({ title: "Bihu", type: "special_day", date: "2026-04-14", isApi: true });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const year = new URL(url).searchParams.get("year")!;
+      return jsonResponse({
+        meta: { code: 200 },
+        response: {
+          holidays: [
+            { name: "Republic Day", description: "", date: { iso: `${year}-01-26` }, locations: "All", states: "All" },
+            { name: "Bihu", description: "", date: { iso: `${year}-04-14` }, locations: "AS", states: [{ id: 1, abbrev: "AS" }] },
+          ],
+        },
+      });
+    }));
+
+    await syncMonthlyHolidays("2026-09-01");
+    const titles = (await db.select().from(event).where(eq(event.type, "special_day"))).map(r => r.title);
+    expect(titles).toHaveLength(4);
+    expect(titles.every(t => t === "Republic Day")).toBe(true);
+  });
+
   it("only runs on the first of the month unless a date is forced", async () => {
     const result = await syncMonthlyHolidays();
     expect(result).toEqual({ success: false, message: "Not the first of the month" });
