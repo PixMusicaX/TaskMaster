@@ -9,8 +9,9 @@ import { C, CAPTION, R, TITLE, polar } from "./saga-kit";
 
 const ROSE = 166;
 const POINTS = ["N", "E", "S", "W"];
-// Where the map sits inside the compass, as a share of the emblem's box
-const DISC_INSET = `${((C - (ROSE - 14)) / (C * 2)) * 100}%`;
+// The map's width, and where it sits inside the compass, as shares of the emblem's box
+export const MAP_DISC = (ROSE - 14) / C;
+const DISC_INSET = `${((1 - MAP_DISC) / 2) * 100}%`;
 
 export function MapTitle({ info }: { info: MapInfo | null }) {
   return (

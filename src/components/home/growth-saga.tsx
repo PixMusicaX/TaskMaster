@@ -18,8 +18,8 @@ import {
   chronicleYears, futureMarks, yearSweep,
 } from "./saga-time-scenes";
 import type { MapInfo } from "@/components/map-generator";
-import { AskDetails, AskEmblem, AskTaskmasterButton, AskTitle } from "./saga-ask-scene";
-import { MapDetails, MapEmblem, MapTitle } from "./saga-map-scene";
+import { AskDetails, AskEmblem, AskTaskmasterButton, AskTitle, CREST } from "./saga-ask-scene";
+import { MAP_DISC, MapDetails, MapEmblem, MapTitle } from "./saga-map-scene";
 import { RING, SEAT_EDGES, TavernDetails, TavernEmblem, TavernTitle, type TavernProps } from "./saga-tavern-scene";
 import { METER_MAX_XP, meterScale, raceGoal } from "./season-pace-card";
 import ClockAura, { type AuraState } from "./saga-clock-aura";
@@ -420,8 +420,8 @@ export default function GrowthSaga({ profile, moodData, pace, xpBeforeToday, onT
 
     const scope = createScope({ root: el }).add(() => {
       // A timeline only applies a tween's starting values once it reaches it, so hide the later beats up front
-      utils.set("[data-saga=core], [data-saga=era-core], [data-saga=reached], [data-saga=letter], [data-saga=caption], [data-saga=era-text], [data-saga=shape], [data-saga=stat], [data-saga=mood], [data-saga=stats-title], [data-saga=mood-title], [data-saga=gauge], [data-saga=tick], [data-saga=pace-tilt], [data-saga=pace-core], [data-saga=pace-text], [data-saga=chron], [data-saga=chron-title], [data-saga=chron-node], [data-saga=chron-halo], [data-saga=chron-year], [data-saga=chron-entry], [data-saga=chron-items], [data-saga=future], [data-saga=future-title], [data-saga=future-node], [data-saga=future-arc], [data-saga=future-core], [data-saga=future-row], [data-saga=future-details], [data-saga=tavern], [data-saga=tavern-ring], [data-saga=tavern-core], [data-saga=seat-edge], [data-saga=tavern-title], [data-saga=tavern-row], [data-saga=clock], [data-saga=clock-case], [data-saga=clock-hands], [data-saga=clock-title], [data-saga=clock-part], [data-saga=clock-details], [data-saga=map], [data-saga=map-title], [data-saga=map-disc], [data-saga=map-warp], [data-saga=map-row], [data-saga=ask], [data-saga=ask-title], [data-saga=ask-row], [data-saga=ask-link]", { opacity: 0 });
-      utils.set("[data-saga=arc], [data-saga=level], [data-saga=grid], [data-saga=axis], [data-saga=gauge-fill], [data-saga=race-arc], [data-saga=time-arc]", { strokeDashoffset: 1 });
+      utils.set("[data-saga=core], [data-saga=era-core], [data-saga=reached], [data-saga=letter], [data-saga=caption], [data-saga=era-text], [data-saga=shape], [data-saga=stat], [data-saga=mood], [data-saga=stats-title], [data-saga=mood-title], [data-saga=gauge], [data-saga=tick], [data-saga=pace-tilt], [data-saga=pace-core], [data-saga=pace-text], [data-saga=chron], [data-saga=chron-title], [data-saga=chron-node], [data-saga=chron-halo], [data-saga=chron-year], [data-saga=chron-entry], [data-saga=chron-items], [data-saga=future], [data-saga=future-title], [data-saga=future-node], [data-saga=future-arc], [data-saga=future-core], [data-saga=future-row], [data-saga=future-details], [data-saga=tavern], [data-saga=tavern-ring], [data-saga=tavern-core], [data-saga=seat-edge], [data-saga=tavern-title], [data-saga=tavern-row], [data-saga=clock], [data-saga=clock-case], [data-saga=clock-hands], [data-saga=clock-title], [data-saga=clock-part], [data-saga=clock-details], [data-saga=map], [data-saga=map-title], [data-saga=map-disc], [data-saga=map-warp], [data-saga=map-row], [data-saga=ask], [data-saga=ask-title], [data-saga=ask-row], [data-saga=ask-link], [data-saga=ask-crest], [data-saga=ask-inner]", { opacity: 0 });
+      utils.set("[data-saga=arc], [data-saga=level], [data-saga=grid], [data-saga=axis], [data-saga=gauge-fill], [data-saga=race-arc], [data-saga=time-arc], [data-saga=ask-arc]", { strokeDashoffset: 1 });
       paceXpEl.textContent = "0";
       totalEl.textContent = "0";
 
@@ -573,15 +573,22 @@ export default function GrowthSaga({ profile, moodData, pace, xpBeforeToday, onT
         .add("[data-saga=map-needle]", { opacity: 0, scale: 0.2, duration: 10, ease: "in(2)" }, mapAt + 42)
         .add("[data-saga=map-disc]", { opacity: [0, 1], scale: [0, 1], rotate: [-270, 0], duration: 28, ease: "out(4)" }, mapAt + 44)
         .add("[data-saga=map-row]", { opacity: [0, 1], translateY: [16, 0], duration: 12, delay: stagger(4) }, mapAt + 58)
-        // The Taskmaster: the map folds away into the centre and the rank rings stay gone, leaving
-        // the scene's own single ring round the way to the Taskmaster
-        .add("[data-saga=map]", { opacity: 0, scale: 0.3, rotate: 90, duration: 18, ease: "in(2)" }, askAt - 16)
-        .add("[data-saga=map-title], [data-saga=map-details]", { opacity: 0, duration: 12, ease: "in(2)" }, askAt - 14)
-        .add("[data-saga=rings], [data-saga=dial-wrap]", { opacity: 0, duration: 12 }, askAt - 8)
-        .add("[data-saga=ask]", { opacity: [0, 1], scale: [0.2, 1], duration: 24, ease: "outBack(1.6)" }, askAt)
+        // The Taskmaster: the compass flies apart and the map keeps turning as it shrinks to the
+        // crest's size, then becomes the crest. A pulse goes out from it and the ring of links draws
+        // itself in, inside the rank path, which stays on, faded, as it was round the compass.
+        .add("[data-saga=map-title], [data-saga=map-details]", { opacity: 0, duration: 12, ease: "in(2)" }, askAt - 18)
+        .add("[data-saga=map-rose]", { opacity: 0, scale: 1.25, rotate: 120, duration: 18, ease: "in(2)" }, askAt - 18)
+        .add("[data-saga=map-disc]", { scale: CREST / MAP_DISC, rotate: 180, duration: 22, ease: "inOut(3)" }, askAt - 18)
+        .add("[data-saga=ask]", { opacity: [0, 1], duration: 1, ease: "linear" }, askAt - 4)
+        .add("[data-saga=ask-crest]", { opacity: [0, 1], scale: [0.94, 1], duration: 10, ease: "inOut(2)" }, askAt - 4)
+        .add("[data-saga=map-disc]", { opacity: 0, duration: 8, ease: "linear" }, askAt - 2)
+        .add("[data-saga=map-warp]", { opacity: [0.7, 0], scale: [CREST / MAP_DISC, 1.35], duration: 20, delay: stagger(4), ease: "out(2)" }, askAt)
+        .add("[data-saga=map]", { opacity: 0, duration: 2, ease: "linear" }, askAt + 30)
+        .add("[data-saga=ask-arc]", { strokeDashoffset: [1, 0], duration: 18, delay: stagger(3), ease: "inOut(2)" }, askAt + 2)
+        .add("[data-saga=ask-inner]", { opacity: [0, 1], duration: 12 }, askAt + 10)
         .add("[data-saga=ask-title]", { opacity: [0, 1], translateY: [24, 0], duration: 16 }, askAt + 4)
         .add("[data-saga=ask-row]", { opacity: [0, 1], translateY: [16, 0], duration: 12, delay: stagger(4) }, askAt + 14)
-        .add("[data-saga=ask-link]", { opacity: [0, 1], duration: 8, delay: stagger(3) }, askAt + 18)
+        .add("[data-saga=ask-link]", { opacity: [0, 1], duration: 8, delay: stagger(3) }, askAt + 12)
         // Nothing moves in the tail; this only makes the script as long as the scroll
         .add(pad, { value: 1, duration: 1 }, length - 1);
 
