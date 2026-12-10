@@ -373,7 +373,7 @@ export default function HomeView({ initial }: { initial: Promise<HomeInitial | n
     setUpdatingTasks(prev => withItem(prev, id));
     setTasks(prev => prev.map(t => t.id === id ? { ...t, completed: !current } : t));
     try {
-      await toggleEventCompletion(id, !current);
+      await toggleEventCompletion(id, !current, todayStr);
       const [taskData] = await Promise.all([getDashboardTasks(todayStr), refreshProfile()]);
       setTasks(taskData);
     } catch (e) {

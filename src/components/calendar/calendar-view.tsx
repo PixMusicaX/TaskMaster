@@ -296,7 +296,7 @@ export default function CalendarView({ initial }: { initial: Promise<CalendarIni
     setUpdatingEvents(prev => new Set(prev).add(id));
     setEvents(prev => prev.map(e => e.id === id ? { ...e, completed: !current } : e));
     try {
-      await toggleEventCompletion(id, !current);
+      await toggleEventCompletion(id, !current, format(new Date(), "yyyy-MM-dd"));
       await fetchEvents(false);
       window.dispatchEvent(new CustomEvent("profile-updated"));
     } catch (e) {

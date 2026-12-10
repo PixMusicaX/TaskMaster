@@ -1,7 +1,7 @@
 // Event queries shared between actions, for one user (server only)
 import { db } from "@/db";
 import { event } from "@/db/schema";
-import { eq, and, or, gte, gt, lt, lte, asc, inArray } from "drizzle-orm";
+import { eq, and, or, gte, gt, lt, lte, asc, inArray, isNull } from "drizzle-orm";
 import { format } from "date-fns";
 import { invalidateSnapshots } from "./stats";
 
@@ -17,19 +17,34 @@ export async function eventsByDateRange(userId: string, start: Date, end: Date) 
   ).orderBy(asc(event.date), asc(event.startTime));
 }
 
-// The calendar's view: also events that began before the range and run into it
+type Row = typeof event.$inferSelect;
+
+// A task ticked off on another day keeps its planned slot on the calendar; its own date (the day
+// it was done) is what history, XP and Google go by
+export function atPlannedSlot(row: Row): Row {
+  if (row.type !== "task" || !row.completed || !row.plannedDate) return row;
+  return { ...row, date: row.plannedDate, startTime: row.plannedStartTime, endTime: row.plannedEndTime };
+}
+
+const byDateThenStart = (a: Row, b: Row) =>
+  a.date.localeCompare(b.date) || (a.startTime?.getTime() ?? 0) - (b.startTime?.getTime() ?? 0);
+
+// The calendar's view: also events that began before the range and run into it. Tasks ticked
+// off early or late are found by, and shown on, the day they were planned for.
 export async function calendarEventsByDateRange(userId: string, start: Date, end: Date) {
   const startStr = format(start, "yyyy-MM-dd");
   const endStr = format(end, "yyyy-MM-dd");
-  return await db.select().from(event).where(
+  const rows = await db.select().from(event).where(
     and(
       eq(event.userId, userId),
       or(
-        and(gte(event.date, startStr), lte(event.date, endStr)),
+        and(isNull(event.plannedDate), gte(event.date, startStr), lte(event.date, endStr)),
+        and(gte(event.plannedDate, startStr), lte(event.plannedDate, endStr)),
         and(eq(event.type, "event"), lt(event.date, startStr), gt(event.endTime, start))
       )
     )
-  ).orderBy(asc(event.date), asc(event.startTime));
+  );
+  return rows.map(atPlannedSlot).sort(byDateThenStart);
 }
 
 // What the AI may see: events imported from Google stay out until the player adds them to TaskMaster

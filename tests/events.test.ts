@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import {
   addEvent, updateEvent, deleteEvent, toggleEventCompletion, getDashboardTasks,
-  getEventsByDateRange, syncRecurringEvents, syncMonthlyHolidays, cleanupDuplicateSpecialDays,
+  getEventsByDateRange, getCalendarEvents, syncRecurringEvents, syncMonthlyHolidays, cleanupDuplicateSpecialDays,
 } from "@/app/actions/events";
 import { event } from "@/db/schema";
 import { db } from "./helpers/test-db";
@@ -49,6 +49,69 @@ describe("toggleEventCompletion", () => {
 
   it("returns null for an unknown id", async () => {
     expect(await toggleEventCompletion("missing", true)).toBeNull();
+  });
+
+  it("moves a task done early to today, times and all, and puts it back when unticked", async () => {
+    const start = new Date("2026-10-05T09:30:00Z"), end = new Date("2026-10-05T11:00:00Z");
+    const t = await insertEvent({ title: "Early bird", date: "2026-10-05", startTime: start, endTime: end });
+
+    const done = await toggleEventCompletion(t.id, true);
+    expect(done).toMatchObject({
+      completed: true, date: "2026-09-28",
+      startTime: new Date("2026-09-28T09:30:00Z"), endTime: new Date("2026-09-28T11:00:00Z"),
+      plannedDate: "2026-10-05", plannedStartTime: start, plannedEndTime: end,
+    });
+
+    const undone = await toggleEventCompletion(t.id, false);
+    expect(undone).toMatchObject({
+      completed: false, date: "2026-10-05", startTime: start, endTime: end,
+      plannedDate: null, plannedStartTime: null, plannedEndTime: null,
+    });
+  });
+
+  it("uses the player's own day when given one", async () => {
+    const t = await insertEvent({ title: "Late night", date: "2026-10-05" });
+    expect(await toggleEventCompletion(t.id, true, "2026-09-29")).toMatchObject({ date: "2026-09-29", plannedDate: "2026-10-05" });
+  });
+
+  it("leaves a task done on its own day where it is", async () => {
+    const t = await insertEvent({ title: "On time", date: "2026-09-28" });
+    expect(await toggleEventCompletion(t.id, true)).toMatchObject({ date: "2026-09-28", plannedDate: null });
+    expect(await toggleEventCompletion(t.id, false)).toMatchObject({ date: "2026-09-28" });
+  });
+
+  it("forgets the planned day once a ticked-off task is rescheduled by hand", async () => {
+    const t = await insertEvent({ title: "Moved", date: "2026-10-05" });
+    await toggleEventCompletion(t.id, true);
+    await updateEvent(t.id, { title: "Moved", date: "2026-09-27" });
+    expect(await toggleEventCompletion(t.id, false)).toMatchObject({ date: "2026-09-27", plannedDate: null });
+  });
+
+  it("keeps a task ticked off early on its planned day in the calendar", async () => {
+    const start = new Date("2026-10-05T09:30:00Z");
+    const t = await insertEvent({ title: "Early bird", date: "2026-10-05", startTime: start });
+    await toggleEventCompletion(t.id, true);
+
+    const october = await getCalendarEvents(new Date("2026-10-01T00:00:00"), new Date("2026-10-31T00:00:00"));
+    expect(october.find(e => e.id === t.id)).toMatchObject({ date: "2026-10-05", startTime: start, completed: true });
+    const september = await getCalendarEvents(new Date("2026-09-01T00:00:00"), new Date("2026-09-30T00:00:00"));
+    expect(september.find(e => e.id === t.id)).toBeUndefined();
+  });
+
+  it("treats an edit sent back at the planned slot as no move", async () => {
+    const start = new Date("2026-10-05T09:30:00Z");
+    const t = await insertEvent({ title: "Early bird", date: "2026-10-05", startTime: start });
+    await toggleEventCompletion(t.id, true);
+    const edited = await updateEvent(t.id, { title: "Early bird!", date: "2026-10-05", startTime: start });
+    expect(edited).toMatchObject({ title: "Early bird!", date: "2026-09-28", plannedDate: "2026-10-05" });
+    expect(await toggleEventCompletion(t.id, false)).toMatchObject({ date: "2026-10-05", startTime: start });
+  });
+
+  it("keeps the planned day through an edit that doesn't move the task", async () => {
+    const t = await insertEvent({ title: "Renamed", date: "2026-10-05" });
+    await toggleEventCompletion(t.id, true);
+    await updateEvent(t.id, { title: "Renamed again", date: "2026-09-28" });
+    expect(await toggleEventCompletion(t.id, false)).toMatchObject({ date: "2026-10-05" });
   });
 });
 

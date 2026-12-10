@@ -107,6 +107,7 @@ export const habit = pgTable("Habit", {
   archived: boolean("archived").default(false).notNull(),
   stat: text("stat"), // strength, intelligence, wealth, vitality, charisma
   streak: integer("streak").default(0).notNull(),
+  position: integer("position").default(0).notNull(), // The player's own order on the habits page
   createdAt: timestamp("createdAt", { precision: 3, mode: 'date' }).defaultNow().notNull(),
 }, (t) => [
   index("Habit_userId_idx").on(t.userId)
@@ -152,6 +153,10 @@ export const event = pgTable("Event", {
   repeatsYearly: boolean("repeatsYearly").default(false).notNull(),
   notification: boolean("notification").default(false).notNull(),
   isApi: boolean("isApi").default(false).notNull(),
+  // Where a task was planned before it was ticked off on another day, so unticking puts it back
+  plannedDate: text("plannedDate"), // Format: YYYY-MM-DD; null when the task never moved
+  plannedStartTime: timestamp("plannedStartTime", { precision: 3, mode: 'date' }),
+  plannedEndTime: timestamp("plannedEndTime", { precision: 3, mode: 'date' }),
   // Google Calendar (see lib/gcal). A row with no gcalEventId has never reached Google.
   gcalEventId: text("gcalEventId"),
   gcalEtag: text("gcalEtag"), // Google's version of the event, to spot changes that are really ours

@@ -3,7 +3,7 @@
 import { db } from "@/db";
 import { habit, habitLog } from "@/db/schema";
 import { revalidatePath } from "next/cache";
-import { eq, and, asc } from "drizzle-orm";
+import { eq, and, asc, inArray, max, sql } from "drizzle-orm";
 import { requireUserId } from "@/lib/current-user";
 import { invalidateSnapshots } from "@/lib/data/stats";
 import { habitsFor } from "@/lib/data/habits";
@@ -24,6 +24,12 @@ export async function getArchivedHabits() {
   });
 }
 
+// The slot after the player's last habit, so new and restored habits join the end of their order
+async function nextPosition(userId: string) {
+  const [row] = await db.select({ last: max(habit.position) }).from(habit).where(eq(habit.userId, userId));
+  return (row?.last ?? -1) + 1;
+}
+
 export async function addHabit(name: string, icon?: string, color?: string, frequency?: number[], stat?: string) {
   const userId = await requireUserId();
   const [newHabit] = await db.insert(habit).values({
@@ -33,6 +39,7 @@ export async function addHabit(name: string, icon?: string, color?: string, freq
     color,
     frequency,
     stat,
+    position: await nextPosition(userId),
   }).returning();
 
   revalidatePath("/habits");
@@ -64,10 +71,24 @@ export async function archiveHabit(id: string) {
 export async function restoreHabit(id: string) {
   const userId = await requireUserId();
   await db.update(habit)
-    .set({ archived: false })
+    .set({ archived: false, position: await nextPosition(userId) })
     .where(and(eq(habit.id, id), eq(habit.userId, userId)));
 
   revalidatePath("/habits");
+}
+
+// Saves the player's order: `ids` lists their active habits top to bottom. Ids that aren't this
+// player's are ignored.
+export async function reorderHabits(ids: string[]) {
+  const userId = await requireUserId();
+  const unique = [...new Set(ids.filter(id => typeof id === "string"))];
+  if (unique.length === 0) return;
+  const cases = sql.join(unique.map((id, i) => sql`when ${id} then ${i}::integer`), sql` `);
+  await db.update(habit)
+    .set({ position: sql`case ${habit.id} ${cases} else ${habit.position} end` })
+    .where(and(eq(habit.userId, userId), inArray(habit.id, unique)));
+  revalidatePath("/habits");
+  revalidatePath("/home");
 }
 
 export async function deleteHabitPermanently(id: string) {

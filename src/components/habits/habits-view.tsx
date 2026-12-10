@@ -3,10 +3,10 @@
 import { headStart } from "@/lib/head-start";
 import { useState, useEffect } from "react";
 import GlassCard from "@/components/glass-card";
-import { Plus, Trash2, Check, X, Edit2, Archive, RotateCcw, Search, HeartPulse, Flame } from "lucide-react";
+import { Plus, Trash2, Check, X, Edit2, Archive, RotateCcw, Search, HeartPulse, Flame, ArrowUpDown, ChevronUp, ChevronDown } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { format, isSameDay } from "date-fns";
-import { getHabits, addHabit, updateHabit, archiveHabit, restoreHabit, deleteHabitPermanently, toggleHabitLog, getArchivedHabits, getHabitLogs } from "@/app/actions/habits";
+import { getHabits, addHabit, updateHabit, archiveHabit, restoreHabit, deleteHabitPermanently, reorderHabits, toggleHabitLog, getArchivedHabits, getHabitLogs } from "@/app/actions/habits";
 import { getProfile } from "@/app/actions/gamification";
 import { cn } from "@/lib/utils";
 import { PageSkeleton } from "@/components/loader";
@@ -39,6 +39,9 @@ export default function HabitsView({ initial }: { initial: Promise<HabitsInitial
   const [profile, setProfile] = useState<Profile | null>(null);
   const [isTabularOpen, setIsTabularOpen] = useState(false);
   const [allLogs, setAllLogs] = useState<HabitLog[]>([]);
+  // Reordering: the order when it began, to tell whether Done has anything to save
+  const [reorderFrom, setReorderFrom] = useState<string[] | null>(null);
+  const reordering = reorderFrom !== null;
 
   const [newName, setNewName] = useState("");
   const [newIcon, setNewIcon] = useState("Sparkles");
@@ -172,6 +175,33 @@ export default function HabitsView({ initial }: { initial: Promise<HabitsInitial
     }
   }
 
+  function moveHabit(index: number, by: -1 | 1) {
+    setHabits(prev => {
+      const to = index + by;
+      if (to < 0 || to >= prev.length) return prev;
+      const next = [...prev];
+      [next[index], next[to]] = [next[to], next[index]];
+      return next;
+    });
+  }
+
+  async function toggleReorder() {
+    if (!reordering) {
+      setReorderFrom(habits.map(h => h.id));
+      return;
+    }
+    const ids = habits.map(h => h.id);
+    const changed = ids.some((id, i) => id !== reorderFrom[i]);
+    setReorderFrom(null);
+    if (!changed) return;
+    try {
+      await reorderHabits(ids);
+    } catch (e) {
+      console.error("Failed to save habit order:", e);
+      fetchHabits();
+    }
+  }
+
   const [pendingToggles, setPendingToggles] = useState<string[]>([]);
 
   async function handleToggle(habitId: string, date: Date, currentStatus: boolean, habitFrequency: number[]) {
@@ -246,6 +276,20 @@ export default function HabitsView({ initial }: { initial: Promise<HabitsInitial
               )}
             </div>
             <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 relative z-10">
+              {habits.length > 1 && (
+                <button
+                  onClick={toggleReorder}
+                  aria-pressed={reordering}
+                  className={cn(
+                    "flex items-center justify-center gap-2 px-6 py-3 rounded-2xl font-black transition-all backdrop-blur-xl border shadow-2xl w-full sm:w-auto",
+                    reordering
+                      ? "bg-tm-yellow text-tm-on-accent border-tm-yellow"
+                      : "bg-white/20 dark:bg-white/5 border-white/20 text-tm-purple-dark dark:text-tm-yellow saturate-150"
+                  )}
+                >
+                  {reordering ? <><Check size={20} /> Done</> : <><ArrowUpDown size={20} /> Reorder</>}
+                </button>
+              )}
               <button
                 onClick={() => setShowArchive(!showArchive)}
                 className={cn(
@@ -426,7 +470,7 @@ export default function HabitsView({ initial }: { initial: Promise<HabitsInitial
 
               <div className="space-y-6">
                 <AnimatePresence initial={false}>
-                {habits.map((habit) => {
+                {habits.map((habit, index) => {
                   const streak = currentStreak(habit, today);
                   return (
                   <motion.div
@@ -464,7 +508,7 @@ export default function HabitsView({ initial }: { initial: Promise<HabitsInitial
                           {getFrequencyLabel(habit.frequency)}
                         </p>
                         {/* Mobile Actions */}
-                        <div className="flex sm:hidden gap-1.5 mt-1.5">
+                        <div className={cn("flex sm:hidden gap-1.5 mt-1.5", reordering && "hidden")}>
                           <button onClick={() => openEdit(habit)} className="flex items-center gap-1 px-2 py-1 text-tm-blue-gray hover:text-tm-yellow bg-tm-blue-gray/10 rounded-md transition-colors text-micro font-mono font-semibold uppercase tracking-[0.12em]">
                             <Edit2 size={10} /> Edit
                           </button>
@@ -474,8 +518,29 @@ export default function HabitsView({ initial }: { initial: Promise<HabitsInitial
                         </div>
                       </div>
                       
+                      {reordering && (
+                        <div className="flex flex-col shrink-0 order-first -my-1">
+                          <button
+                            onClick={() => moveHabit(index, -1)}
+                            disabled={index === 0}
+                            className="p-1 text-tm-blue-gray hover:text-tm-yellow disabled:opacity-20 disabled:pointer-events-none rounded-md transition-colors"
+                            aria-label={`Move ${habit.name} up`}
+                          >
+                            <ChevronUp size={18} />
+                          </button>
+                          <button
+                            onClick={() => moveHabit(index, 1)}
+                            disabled={index === habits.length - 1}
+                            className="p-1 text-tm-blue-gray hover:text-tm-yellow disabled:opacity-20 disabled:pointer-events-none rounded-md transition-colors"
+                            aria-label={`Move ${habit.name} down`}
+                          >
+                            <ChevronDown size={18} />
+                          </button>
+                        </div>
+                      )}
+
                       {/* Desktop Actions */}
-                      <div className="hidden sm:flex absolute right-0 opacity-100 lg:opacity-0 group-hover:opacity-100 gap-0.5 transition-all">
+                      <div className={cn("hidden absolute right-0 opacity-100 lg:opacity-0 group-hover:opacity-100 gap-0.5 transition-all", !reordering && "sm:flex")}>
                         <button
                           onClick={() => openEdit(habit)}
                           className="p-2 text-tm-blue-gray hover:text-tm-yellow transition-all hover:bg-tm-yellow/5 rounded-lg"

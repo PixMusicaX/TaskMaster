@@ -10,6 +10,6 @@ export async function habitsFor(userId: string, logsSince?: string) {
     with: {
       logs: logsSince ? { where: gte(habitLog.date, logsSince) } : true,
     },
-    orderBy: [asc(habit.createdAt)],
+    orderBy: [asc(habit.position), asc(habit.createdAt)],
   });
 }

@@ -7,7 +7,7 @@ import { eq, and, or, gt, lt, lte, asc, like, isNotNull, inArray } from "drizzle
 import { format } from "date-fns";
 import { requireUserId } from "@/lib/current-user";
 import { invalidateSnapshots } from "@/lib/data/stats";
-import { calendarEventsByDateRange, eventsByDateRange, syncRecurringEventsFor } from "@/lib/data/events";
+import { atPlannedSlot, calendarEventsByDateRange, eventsByDateRange, syncRecurringEventsFor } from "@/lib/data/events";
 import { preferencesFor, saveHolidayRegion } from "@/lib/data/preferences";
 import { isHolidayRegion } from "@/lib/personalization";
 import { isDemoUser } from "@/lib/data/demo";
@@ -110,6 +110,14 @@ export async function updateEvent(id: string, data: EventInput & SyncChoice) {
     delete input.type;
     delete input.tier;
   }
+  // The calendar shows a task ticked off on another day at its planned slot, so its form sends
+  // that slot back: that isn't a move, and the task stays on the day it was done
+  if (existing.completed && existing.plannedDate && (input.date ?? existing.plannedDate) === existing.plannedDate
+    && (input.startTime === undefined || input.startTime?.getTime() === existing.plannedStartTime?.getTime())) {
+    delete input.date;
+    delete input.startTime;
+    delete input.endTime;
+  }
   // Moving an item takes its end along, or Google refuses an end before the start
   if (input.endTime === undefined && (input.date !== undefined || input.startTime !== undefined)) {
     input.endTime = shiftedEnd(existing, {
@@ -118,10 +126,16 @@ export async function updateEvent(id: string, data: EventInput & SyncChoice) {
     });
   }
 
+  // Rescheduling by hand replaces the slot a ticked-off task would go back to (the form sends
+  // every field, so only a real change counts)
+  const rescheduled = (input.date !== undefined && input.date !== existing.date)
+    || (input.startTime !== undefined && input.startTime?.getTime() !== existing.startTime?.getTime());
+  const unplanned = rescheduled ? { plannedDate: null, plannedStartTime: null, plannedEndTime: null } : {};
+
   const connected = !!(await connectionFor(userId));
   const gcalSync = data.gcalSync === false || (data.gcalSync && connected) ? data.gcalSync : existing.gcalSync;
   const [updatedEvent] = await db.update(event)
-    .set({ ...input, gcalSync })
+    .set({ ...input, ...unplanned, gcalSync })
     .where(mine)
     .returning();
   await invalidateSnapshots(userId, existing.date, multiDayLastDate(existing), updatedEvent?.date, updatedEvent && multiDayLastDate(updatedEvent));
@@ -155,19 +169,43 @@ export async function addToTaskmaster(id: string, type: "task" | "event", tier: 
   return updatedEvent;
 }
 
-// Google isn't told: it keeps the planned date, while a completed task moves to the day it was done
-export async function toggleEventCompletion(id: string, completed: boolean) {
+const isDay = (s: string | undefined): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
+
+// A task ticked off on another day than planned moves to the day it was done, times and all, so
+// it lands in that day's history (and in Google on that day). Its planned slot is kept, and
+// unticking it puts it back there. `today` is the player's own day; the server's is the fallback.
+export async function toggleEventCompletion(id: string, completed: boolean, today?: string) {
   const userId = await requireUserId();
   const mine = and(eq(event.id, id), eq(event.userId, userId));
   const [existing] = await db.select().from(event).where(mine);
   if (!existing) return null;
 
   const updateData: Partial<typeof event.$inferInsert> = { completed };
+  const doneOn = isDay(today) ? today : format(new Date(), "yyyy-MM-dd");
 
-  // If a task is being marked complete, update its date to today
-  // so it correctly shows up in the history for the day it was actually completed.
-  if (completed && existing.type === "task") {
-    updateData.date = format(new Date(), "yyyy-MM-dd");
+  if (existing.type === "task") {
+    if (completed && !existing.completed && existing.date !== doneOn) {
+      const shift = new Date(`${doneOn}T00:00:00.000Z`).getTime() - new Date(`${existing.date}T00:00:00.000Z`).getTime();
+      const startTime = existing.startTime ? new Date(existing.startTime.getTime() + shift) : null;
+      Object.assign(updateData, {
+        date: doneOn,
+        startTime,
+        endTime: shiftedEnd(existing, { date: doneOn, startTime }),
+        // A task that already moved once keeps the slot it was first planned for
+        plannedDate: existing.plannedDate ?? existing.date,
+        plannedStartTime: existing.plannedDate ? existing.plannedStartTime : existing.startTime,
+        plannedEndTime: existing.plannedDate ? existing.plannedEndTime : existing.endTime,
+      });
+    } else if (!completed && existing.plannedDate) {
+      Object.assign(updateData, {
+        date: existing.plannedDate,
+        startTime: existing.plannedStartTime,
+        endTime: existing.plannedEndTime,
+        plannedDate: null,
+        plannedStartTime: null,
+        plannedEndTime: null,
+      });
+    }
   }
 
   const [updatedEvent] = await db.update(event)
@@ -175,7 +213,15 @@ export async function toggleEventCompletion(id: string, completed: boolean) {
     .where(mine)
     .returning();
 
-  await invalidateSnapshots(userId, existing.date, updatedEvent.date);
+  await invalidateSnapshots(userId, existing.date, multiDayLastDate(existing), updatedEvent.date, multiDayLastDate(updatedEvent));
+
+  // Google has no ticks, so it only hears about a move
+  const moved = updatedEvent.date !== existing.date
+    || updatedEvent.startTime?.getTime() !== existing.startTime?.getTime();
+  if (moved && existing.gcalSync && await connectionFor(userId)) {
+    await queueUpsert(userId, id);
+    pushSoon(userId);
+  }
 
   revalidateEventPages();
   return updatedEvent;
@@ -214,7 +260,8 @@ export async function deleteEvent(id: string) {
 
 export async function getAllEvents() {
   const userId = await requireUserId();
-  return await db.select().from(event).where(eq(event.userId, userId)).orderBy(asc(event.startTime));
+  // The calendar page's table, so ticked-off tasks keep their planned slot there too
+  return (await db.select().from(event).where(eq(event.userId, userId)).orderBy(asc(event.startTime))).map(atPlannedSlot);
 }
 
 // The four years of holidays kept on a calendar, starting from the year of `from`

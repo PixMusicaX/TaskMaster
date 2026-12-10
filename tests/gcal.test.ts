@@ -340,7 +340,7 @@ describe("sending changes to Google", () => {
     expect(google.writes().map(w => w.method)).toEqual(["POST", "PATCH"]);
   });
 
-  it("doesn't tell Google a task was ticked off", async () => {
+  it("doesn't tell Google a task was ticked off on its own day", async () => {
     await synced();
     const google = fakeGoogle();
     const task = await addEvent(newTask);
@@ -348,6 +348,22 @@ describe("sending changes to Google", () => {
     await toggleEventCompletion(task.id, true);
     await flush();
     expect(google.writes()).toHaveLength(1);
+  });
+
+  it("moves a task done early in Google too, and back when it's unticked", async () => {
+    await synced();
+    const google = fakeGoogle();
+    const task = await addEvent({ ...newTask, date: "2026-10-15", startTime: new Date("2026-10-15T09:00:00Z") });
+    await flush();
+
+    await toggleEventCompletion(task.id, true, TODAY);
+    await flush();
+    await toggleEventCompletion(task.id, false, TODAY);
+    await flush();
+
+    const [, moved, back] = google.writes();
+    expect(moved).toMatchObject({ method: "PATCH", body: { start: { dateTime: `${TODAY}T09:00:00.000Z` } } });
+    expect(back).toMatchObject({ method: "PATCH", body: { start: { dateTime: "2026-10-15T09:00:00.000Z" } } });
   });
 
   it("moves an end along with its start", async () => {

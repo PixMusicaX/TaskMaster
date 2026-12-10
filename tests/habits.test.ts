@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   addHabit, getHabits, getArchivedHabits, archiveHabit, restoreHabit,
-  deleteHabitPermanently, toggleHabitLog, getHabitLogs, updateHabit,
+  deleteHabitPermanently, toggleHabitLog, getHabitLogs, updateHabit, reorderHabits,
 } from "@/app/actions/habits";
 import { insertHabitLog } from "./helpers/fixtures";
 
@@ -19,6 +19,23 @@ describe("habits", () => {
 
     await restoreHabit(h.id);
     expect((await getHabits()).map(x => x.id)).toEqual([h.id]);
+  });
+
+  it("keeps the player's order, with new and restored habits at the end", async () => {
+    const a = await addHabit("A"), b = await addHabit("B"), c = await addHabit("C");
+    await reorderHabits([c.id, a.id, b.id]);
+    expect((await getHabits()).map(h => h.name)).toEqual(["C", "A", "B"]);
+
+    await addHabit("D");
+    await archiveHabit(c.id);
+    await restoreHabit(c.id);
+    expect((await getHabits()).map(h => h.name)).toEqual(["A", "B", "D", "C"]);
+  });
+
+  it("ignores habits that aren't the player's when reordering", async () => {
+    const a = await addHabit("A"), b = await addHabit("B");
+    await reorderHabits(["someone-else", b.id, a.id]);
+    expect((await getHabits()).map(h => h.name)).toEqual(["B", "A"]);
   });
 
   it("only loads logs on or after logsSince when given", async () => {
